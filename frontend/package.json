@@ -1,0 +1,19 @@
+{
+  "name": "morpheus-console",
+  "version": "2.0.0",
+  "private": true,
+  "scripts": {
+    "build": "tsc --noEmit && esbuild src/main.tsx --bundle --minify --outdir=dist --target=es2020"
+  },
+  "dependencies": {
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "lucide-react": "0.383.0"
+  },
+  "devDependencies": {
+    "@types/react": "18",
+    "@types/react-dom": "18",
+    "typescript": "5",
+    "esbuild": "0.25.12"
+  }
+}
