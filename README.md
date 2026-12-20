@@ -56,6 +56,8 @@ Use the Python launch for optional providers. Copy `.env.example` to `.env` at t
 
 Settings shows configuration state and last sync. A configured key does not prove provider access. Use [API docs](http://127.0.0.1:8765/docs) to inspect the backend.
 
+**Console shortcuts** · Press `/` to search and `Esc` to clear. Hover over a latency chart or focus it and use the left and right arrow keys to inspect samples. `Home` and `End` jump to the first and last samples.
+
 ## Development
 
 The React and TypeScript console is bundled by esbuild. FastAPI serves the UI, REST endpoints and WebSocket updates on one port. The client also refreshes every five seconds. Run these commands from the root with Node 22 and the Python environment active.

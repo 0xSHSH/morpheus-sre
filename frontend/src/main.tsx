@@ -1,3 +1,4 @@
+import { Terrain } from "./Terrain";
 import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -18,6 +19,7 @@ import {
   Terminal,
   TriangleAlert,
   Server,
+  Database,
 } from "lucide-react";
 import "./style.css";
 type Row = {
@@ -75,63 +77,107 @@ async function api(path: string, post = false, body?: object) {
     );
   return data;
 }
-function Wave() {
+function UTCClock() {
+  const [now, set] = useState(new Date());
+  useEffect(() => {
+    const timer = setInterval(() => set(new Date()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return <time>{now.toISOString().slice(11, 19)} UTC</time>;
+}
+function Trace({ r }: { r: Row }) {
+  if (!r.series.length) return null;
+  const max = Math.max(...r.series, 1);
   return (
     <svg
-      aria-hidden
-      className="wave"
-      viewBox="0 0 640 170"
-      preserveAspectRatio="none"
+      aria-label="Latency trend"
+      className={"trace " + r.severity}
+      viewBox="0 0 80 32"
     >
-      <defs>
-        <linearGradient id="pulse">
-          <stop stopColor="#9071ff" stopOpacity="0" />
-          <stop offset=".38" stopColor="#9a7dff" />
-          <stop offset=".74" stopColor="#bda6ff" />
-          <stop offset="1" stopColor="#6442f3" />
-        </linearGradient>
-      </defs>
-      {Array.from({ length: 37 }, (_, i) => (
-        <polyline
-          key={i}
-          fill="none"
-          stroke="url(#pulse)"
-          opacity={0.42 + i * 0.011}
-          strokeWidth=".85"
-          points={Array.from({ length: 161 }, (_, j) => {
-            const x = j * 4;
-            const y =
-              80 +
-              i * 1.75 -
-              76 * Math.exp(-(((x - 345 - 3.3 * i) / 76) ** 2)) -
-              32 * Math.exp(-(((x - 566 - 2 * i) / 61) ** 2)) +
-              Math.sin(x * 0.023 + i * 0.082) * 18;
-            return x + "," + y.toFixed(2);
-          }).join(" ")}
-        />
-      ))}
+      <polyline
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinejoin="round"
+        points={r.series
+          .map((n, i) =>
+            [
+              (i * 79) / Math.max(1, r.series.length - 1),
+              30 - (n * 27) / max,
+            ].join(","),
+          )
+          .join(" ")}
+      />
     </svg>
   );
 }
 function Chart({ r }: { r: Row }) {
+  const [index, point] = useState<number | null>(null);
   if (!r.series.length) return null;
-  const max = Math.max(...r.series),
+  const last = r.series.length - 1,
+    pos = Math.min(index ?? last, last);
+  const x = (pos * 500) / Math.max(last, 1);
+  const max = Math.max(...r.series, 1),
     pts = r.series
       .map((v, i) =>
-        [(i * 500) / (r.series.length - 1), 100 - (93 * v) / max].join(","),
+        [(i * 500) / Math.max(1, last), 100 - (93 * v) / max].join(","),
       )
       .join(" ");
   return (
     <div className="chart">
       <div className="line">
-        <span>p95 latency · simulated samples</span>
-        <b>{r.series.at(-1)?.toLocaleString()} ms</b>
+        <span>
+          p95 latency ·{" "}
+          {index === null
+            ? "simulated samples"
+            : "sample " + (pos + 1) + " / " + (last + 1)}
+        </span>
+        <b>{r.series[pos].toLocaleString()} ms</b>
       </div>
-      <svg viewBox="0 0 500 105" preserveAspectRatio="none">
+      <svg
+        role="slider"
+        tabIndex={0}
+        aria-label="Simulated latency sample"
+        aria-valuemin={1}
+        aria-valuemax={last + 1}
+        aria-valuenow={pos + 1}
+        aria-valuetext={r.series[pos] + " ms"}
+        onPointerMove={(e) => {
+          const b = e.currentTarget.getBoundingClientRect();
+          point(
+            Math.max(
+              0,
+              Math.min(
+                last,
+                Math.round(((e.clientX - b.left) * last) / b.width),
+              ),
+            ),
+          );
+        }}
+        onPointerLeave={() => point(null)}
+        onBlur={() => point(null)}
+        onKeyDown={(e) => {
+          if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) {
+            e.preventDefault();
+            point(
+              e.key === "Home"
+                ? 0
+                : e.key === "End"
+                  ? last
+                  : Math.min(
+                      last,
+                      Math.max(0, pos + (e.key === "ArrowLeft" ? -1 : 1)),
+                    ),
+            );
+          }
+        }}
+        viewBox="0 0 500 105"
+        preserveAspectRatio="none"
+      >
         <defs>
           <linearGradient id="fill" x2="0" y2="1">
-            <stop stopColor="#9982ff" stopOpacity=".36" />
-            <stop offset="1" stopColor="#9982ff" stopOpacity="0" />
+            <stop stopColor="#39dfbc" stopOpacity=".36" />
+            <stop offset="1" stopColor="#39dfbc" stopOpacity="0" />
           </linearGradient>
         </defs>
         {[10, 50, 100].map((y) => (
@@ -145,10 +191,21 @@ function Chart({ r }: { r: Row }) {
         <polygon points={"0,105 " + pts + " 500,105"} fill="url(#fill)" />
         <polyline
           points={pts}
-          stroke="#ae98ff"
+          stroke="#56e7c6"
           strokeWidth="2.5"
           fill="none"
           strokeLinejoin="round"
+        />
+        {index !== null && (
+          <path d={`M${x} 0V105`} stroke="#74f9d7" strokeDasharray="4 3" />
+        )}
+        <circle
+          cx={x}
+          cy={100 - (93 * r.series[pos]) / max}
+          r="5"
+          fill="#bcffef"
+          stroke="#157b68"
+          strokeWidth="2"
         />
       </svg>
       <div className="line">
@@ -278,6 +335,27 @@ function Detail({
   );
 }
 function App() {
+  useEffect(() => {
+    const shortcut = (e: KeyboardEvent) => {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey ||
+        document.querySelector("dialog[open]")
+      )
+        return;
+      if (e.key === "/") {
+        const input = document.querySelector<HTMLInputElement>(".tools input");
+        if (input) {
+          e.preventDefault();
+          input.focus();
+        }
+      }
+    };
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, []);
   const path = location.pathname,
     id = path.split("/")[2],
     settings = path === "/settings",
@@ -368,7 +446,14 @@ function App() {
         <nav>
           <a className="brand" href="/">
             <span>
-              <Activity />
+              <svg viewBox="0 0 36 36" fill="none" aria-hidden>
+                <path
+                  stroke="currentColor"
+                  strokeWidth="3.5"
+                  strokeLinejoin="round"
+                  d="M2 27L10 7L18 27L26 7L34 27M10 27L18 7L26 27"
+                />
+              </svg>
             </span>
             Morpheus
           </a>
@@ -390,6 +475,7 @@ function App() {
               </a>
             ))}
           </div>
+          <UTCClock />
           <span
             className={"connection " + (offline || info?.error ? "bad" : "")}
           >
@@ -480,7 +566,7 @@ function App() {
         ) : (
           <>
             <div className={"hero " + (list ? "simple" : "")}>
-              {!list && <Wave />}
+              {!list && <Terrain />}
               <div>
                 <div className="eyebrow">
                   <Radio size={15} />{" "}
@@ -492,16 +578,16 @@ function App() {
                     ? "Search reports and review handoff notes."
                     : info?.live
                       ? "Track live problems and local exercises."
-                      : "Explore simulated incidents and follow each investigation."}
+                      : "Trace failures and follow recovery."}
                 </p>
+                <button
+                  disabled={!info || offline}
+                  onClick={() => dialog.current?.showModal()}
+                >
+                  <Play size={16} fill="currentColor" />
+                  Simulate incident
+                </button>
               </div>
-              <button
-                disabled={!info || offline}
-                onClick={() => dialog.current?.showModal()}
-              >
-                <Play size={16} fill="currentColor" />
-                Simulate incident
-              </button>
             </div>
             {!list && (
               <div className="stats">
@@ -537,7 +623,9 @@ function App() {
             <div className={list ? "" : "grid"}>
               <div className="panel queue">
                 <div className="line">
-                  <h2>Incident feed</h2>
+                  <h2>
+                    <Layers size={17} /> Incident feed
+                  </h2>
                   <small>{visible.length} shown</small>
                 </div>
                 <div className="tools">
@@ -545,6 +633,7 @@ function App() {
                     {["All", "Active", "Resolved"].map((k) => (
                       <button
                         key={k}
+                        aria-pressed={k === filter}
                         className={k === filter ? "chosen" : ""}
                         onClick={() => tab(k)}
                       >
@@ -555,11 +644,27 @@ function App() {
                   <label>
                     <Search size={15} />
                     <input
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") {
+                          search("");
+                          e.currentTarget.blur();
+                        }
+                      }}
                       value={q}
                       onChange={(e) => search(e.target.value)}
                       placeholder="Search incidents"
                       aria-label="Search incidents"
                     />
+                    {q ? (
+                      <button
+                        onClick={() => search("")}
+                        aria-label="Clear search"
+                      >
+                        <X size={13} />
+                      </button>
+                    ) : (
+                      <kbd>/</kbd>
+                    )}
                   </label>
                 </div>
                 {visible.map((r) => (
@@ -593,6 +698,7 @@ function App() {
                         {r.service} · {date(r.detected_at)}
                       </div>
                     </div>
+                    <Trace r={r} />
                     <State r={r} />
                     <ChevronRight size={16} />
                   </button>
@@ -619,9 +725,9 @@ function App() {
           </>
         )}
       </main>
-      <dialog ref={dialog}>
+      <dialog ref={dialog} aria-labelledby="scenario-title">
         <div className="line">
-          <h2>Simulate incident</h2>
+          <h2 id="scenario-title">Simulate incident</h2>
           <button aria-label="Close" onClick={() => dialog.current?.close()}>
             <X />
           </button>
@@ -635,7 +741,13 @@ function App() {
               disabled={pending}
               onClick={() => action("incidents/simulate?scenario=" + key)}
             >
-              <Activity />
+              {key === "pool" ? (
+                <Database />
+              ) : key === "cache" ? (
+                <Layers />
+              ) : (
+                <Activity />
+              )}
               <div>
                 {title}
                 <small>{service}</small>
